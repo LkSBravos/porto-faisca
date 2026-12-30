@@ -1,7 +1,7 @@
 // Porto Faísca — gerador do mapa. Unidades em metros, x = leste, y = sul.
 // O mesmo arquivo serve ao mapa 2D e, depois, à cidade 3D.
 (function (root) {
-  const W = 7200, H = 5400;
+  const W = 8950, H = 5400;
   let seed = 20261227;
   const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -110,9 +110,11 @@
   const lake = spline([[2700, 640], [2860, 560], [3080, 580], [3200, 690], [3090, 810], [2880, 830], [2720, 760]], true, 20);
   const LAKE = 46, riverX = y => { let i = 1; while (i < riverC.length - 1 && riverC[i][1] < y) i++; const a = riverC[i - 1], b = riverC[i]; return lerp(a[0], b[0], Math.max(0, Math.min(1, (y - a[1]) / (b[1] - a[1] || 1)))); };
   const HILL = [1150, 1650, 40, 265]; // morro que o Anel atravessa por túnel
+  const MORROS = [[7760, 2700, 120, 95, 13], [8060, 2990, 105, 120, 17], [8240, 2600, 100, 90, 11], [7480, 3120, 130, 120, 12], [7560, 2470, 90, 80, 8], [7930, 3230, 90, 80, 9], [8420, 2880, 90, 110, 9]];
   function plain(x, y) { // cidade sem o morro do túnel
     let h = 13 - 10 * ss((y - 3950) / 420);
     h += 28 * g(x, y, 2230, 2330, 290, 260) + 34 * g(x, y, 4380, 2230, 430, 380) + 20 * g(x, y, 5950, 2450, 480, 520) + 16 * g(x, y, 900, 3150, 330, 300) + 18 * g(x, y, 4200, 1330, 420, 260) + 16 * g(x, y, 2780, 4920, 200, 80);
+    if (x > 6900) h += ss((x - 6900) / 250) * MORROS.reduce((s, m) => s + m[4] * g(x, y, m[0], m[1], m[2], m[3]), 0); // morrinhos da estrada de terra
     if (y > 850) h -= 9 * Math.exp(-((x - riverX(y)) ** 2) / (2 * 125 * 125));
     return h;
   }
@@ -288,9 +290,25 @@
   });
   for (let again = true; again;) { again = false; for (const e of edges) if (e.on && (deg(e.a) < 2 || deg(e.b) < 2)) { kill(e); again = true; } }
 
+  // ---------- interior: estrada do campo, autódromo e estradas de terra ----------
+  const campo = {};
+  { const alisa = (p, v) => { let z = p.map(G); for (let k = 0; k < v; k++) z = z.map((q, i) => i && i < p.length - 1 ? (z[i - 1] + 2 * q + z[i + 1]) / 4 : q); return p.map((q, i) => [q[0], q[1], z[i]]); };
+    // traça uma linha só e corta nos pontos pedidos, para a curva passar lisa pelas entradas
+    const corta = (pts, cls, name, marcas, laco, v = 3) => { const p = spline(pts, laco, 10), I = marcas.map(m => { let b = 0, d = 1e9; p.forEach((q, i) => { const e = dist(q, m); if (e < d) { d = e; b = i; } }); return b; }), z = alisa(p, v), o = I.map(i => p[i]); if (laco) { I.sort((a, b) => a - b); const n = p.length - 1; I.forEach((a, k) => { const b = I[k + 1]; edge(b === undefined ? [...z.slice(a, n), ...z.slice(0, I[0] + 1)] : z.slice(a, b + 1), cls, { name }); }); } else { const J = [0, ...I, p.length - 1]; for (let k = 1; k < J.length; k++) edge(z.slice(J[k - 1], J[k] + 1), cls, { name }); } return o; };
+    const [E1, E5, E2, E3, E4] = corta([N[1][8], [6790, 2238], [7080, 2205], [7420, 2215], [7850, 2235], [8250, 2262], [8540, 2420], [8640, 2750], [8520, 3080], [8200, 3330], [7800, 3470], [7350, 3555], [6950, 3590], N[3][8]], 'serra', 'Estrada do Campo', [[7420, 2215], [7850, 2235], [8250, 2262], [8520, 3080], [7800, 3470]]);
+    const volta = [[7750, 2000], [8150, 2000], [8330, 1970], [8420, 1860], [8370, 1740], [8230, 1700], [8140, 1620], [8170, 1500], [8090, 1412], [7950, 1435], [7895, 1560], [7810, 1680], [7680, 1700], [7600, 1600], [7540, 1465], [7405, 1430], [7290, 1520], [7300, 1660], [7405, 1760], [7385, 1862], [7265, 1880], [7235, 1958], [7330, 2000], [7450, 2000]];
+    const Q = corta(volta, 'circuito', 'Autódromo Campo Largo', [[7750, 2000], [8150, 2000], [8170, 1500], [7600, 1600], [7235, 1958]], true, 30);
+    edge(alisa(spline([[7080, 2205], [7105, 2100], [7165, 1990], Q[4]], false, 8), 3).map((q, i, l) => q), 'serra', { name: 'Acesso do Autódromo' });
+    const J1 = [7820, 2850], terraE = (p, name) => edge(alisa(spline(p, false, 8), 2), 'terra', { name });
+    terraE([E1, [7395, 2390], [7540, 2540], [7470, 2740], [7640, 2900], J1], 'Picada do Brejo'); terraE([E2, [8190, 2420], [8030, 2490], [8110, 2650], [7960, 2730], J1], 'Trilha da Porteira'); terraE([J1, [7900, 3030], [8080, 3085], [8250, 2980], [8390, 3045], E3], 'Morro da Antena'); terraE([J1, [7710, 3030], [7765, 3190], [7610, 3300], [7700, 3420], E4], 'Baixada do Milho');
+    Object.assign(campo, { volta: spline(volta, true, 6), E: [E1, E5, E2, E3, E4], J1,
+      lavoura: [[[7010, 2300], [7330, 2310], [7330, 2690], [7010, 2690], '#8f9a3e'], [[7040, 2760], [7390, 2790], [7360, 3080], [7040, 3080], '#c2a24a'], [[7010, 3160], [7420, 3230], [7400, 3480], [7010, 3510], '#6f8a3a'], [[7640, 2330], [7960, 2330], [7960, 2430], [7640, 2500], '#b99a48'], [[8180, 2720], [8330, 2700], [8330, 2840], [8190, 2860], '#7d8f3c'], [[8020, 3170], [8240, 3110], [8200, 3270], [8000, 3330], '#c7ab55'], [[7440, 3340], [7560, 3370], [7560, 3460], [7430, 3480], '#8c7a3c']] }); }
+  // o acesso começa no meio da estrada: vira esquina de verdade
+  { const i = nodes.findIndex(n => dist(n.p, [7080, 2205]) < 3), e = edges.find(q => q.on && q.name === 'Estrada do Campo' && q.pts.slice(1, -1).some(p => dist(p, [7080, 2205]) < 12)); if (e && i >= 0) { let k = 0, d = 1e9; e.pts.forEach((p, j) => { const q = dist(p, nodes[i].p); if (q < d) { d = q; k = j; } }); const n = e.pts[k], A = e.pts.slice(0, k + 1), B = e.pts.slice(k), { name } = e; kill(e); A[A.length - 1] = [...nodes[i].p.slice(0, 2), n[2]]; B[0] = A[A.length - 1]; edge(A, 'serra', { name }); edge(B, 'serra', { name }); } }
+
   // ---------- costa ----------
-  const coast = spline([[250, 1250], [150, 2000], [190, 2900], [360, 3650], [640, 4260], [1100, 4390], [1700, 4420], [2300, 4390], [2780, 4270], [3050, 4260], [3500, 4300], [4100, 4290], [4700, 4350], [5500, 4430], [6300, 4470], [6760, 4280], [6900, 3700], [6930, 2900], [6860, 2100], [6780, 1300]], false, 30);
-  const land = [...coast, [7050, 700], [7200, -400], [7200, -6000], [0, -6000], [0, -400], [170, 600]];
+  const coast = spline([[250, 1250], [150, 2000], [190, 2900], [360, 3650], [640, 4260], [1100, 4390], [1700, 4420], [2300, 4390], [2780, 4270], [3050, 4260], [3500, 4300], [4100, 4290], [4700, 4350], [5500, 4430], [6300, 4470], [6760, 4280], [7020, 3950], [7500, 3820], [8100, 3700], [8580, 3420], [8830, 2900], [8820, 2200], [8660, 1500], [8640, 1000]], false, 30);
+  const land = [...coast, [8760, 500], [8900, -400], [8900, -6000], [0, -6000], [0, -400], [170, 600]];
   const island = spline([[2330, 4900], [2480, 4760], [2760, 4740], [3080, 4760], [3300, 4860], [3240, 5000], [2950, 5080], [2600, 5060]], true, 25);
   const piers = [[3300, 4270, 90, 330], [3560, 4270, 90, 260], [4120, 4270, 110, 420], [4400, 4300, 110, 420]].map(([x, y, w, h]) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
 
@@ -329,6 +347,7 @@
   const zone = [...sample(t => N[0][Math.round(t)], 0, 8, 8), ...[1, 2, 3, 4].map(r => N[r][8]), ...N[4].slice().reverse(), N[3][0], N[2][0], N[1][0]];
   for (const b of blocks) if (b.kind === 'parque') { const q = bbox(b.poly); for (let k = 0; k < 26; k++) { const p = [lerp(q[0], q[2], rnd()), lerp(q[1], q[3], rnd())]; if (inPoly(p, b.poly) && offRoad(p)) trees.push(p); } }
   for (let k = 0; k < 2600; k++) { const p = [150 + rnd() * 6750, 30 + rnd() * 4300]; if (inPoly(p, land) && !inPoly(p, zone) && !inPoly(p, lake) && dPoly(p, coast) > 70 && dist(p, [1500, 4265]) > 130 && dist(p, [4390, 830]) > 170 && dPoly(p, riverC) > 90 && offRoad(p)) trees.push(p); }
+  { let q = 77; const r = () => { q = (q * 1103515245 + 12345) & 0x7fffffff; return q / 0x7fffffff; }, lav = campo.lavoura.map(l => l.slice(0, 4)); for (let k = 0; k < 1500; k++) { const p = [6900 + r() * 1900, 60 + r() * 3700]; if (inPoly(p, land) && dPoly(p, coast) > 60 && !lav.some(l => inPoly(p, l)) && dPoly(p, campo.volta) > 34 && !(p[0] > 7260 && p[0] < 8480 && p[1] > 1930 && p[1] < 2190) && !inPoly(p, campo.volta) && offRoad(p)) trees.push(p); } }
   const sp = id => { const s = specials.find(q => q.id === id), d = D[layout[s.r][s.c]]; return patch(s.r, s.c, (s.u[0] + s.u[1]) / 2 / d.nu, (s.v[0] + s.v[1]) / 2 / d.nv); };
   const ang = (f, t) => { const a = f(t - .02), b = f(t + .02); return Math.atan2(b[1] - a[1], b[0] - a[0]); };
   const tunnel = anel.pts.filter(p => G(p) - p[2] > 8);
@@ -342,6 +361,8 @@
     ['arco', 'Arco das Cores', vP(1, 2, .5), 'Escultura de fitas coloridas. A Av. Universitária passa por dentro dela.', 230, ang(t => vP(1, 2, t), .5)],
     ['espiral', 'Espiral da Diagonal', mainSpiral.p, 'Alça em caracol: sobe girando da rua até a rodovia, 15 metros acima.', 300],
     ['tunel', 'Túnel do Mirante', tunnel[tunnel.length >> 1], 'O Anel Expresso atravessa o morro por dentro enquanto a avenida passa por cima.', 520],
+    ['autodromo', 'Autódromo Campo Largo', [7750, 2045], 'Pista fechada de 3,7 quilômetros, com boxes, arquibancada e curva para todo gosto.', 420],
+    ['fazenda', 'Fazenda Velha', [7540, 2650], 'Celeiro, silo e as estradas de terra que cortam os morros.', 260],
     ['observatorio', 'Observatório', sp('observatorio'), 'Cúpula no alto do Mirante, em cima do túnel, com vista da cidade toda.', 260],
     ['letreiro', 'Letreiro da Serra', [4390, 830], 'O nome da cidade em letras gigantes na encosta.', 420],
     ['represa', 'Represa', [2925, 850], 'Barragem no pé da serra segurando o lago.', 480],
@@ -364,9 +385,11 @@
   districts.push({ id: 'serra', name: 'Serra do Corvo', p: [2250, 760], zones: [[[300, 60], [6800, 60], [6800, 1150], [300, 1150]]], txt: 'Estrada estreita de montanha, com grampos em sequência e a cidade inteira lá embaixo.' });
 
 
+  districts.push({ id: 'interior', name: 'Campo Largo', p: [7820, 2620], zones: [[[6780, 1380], [8900, 1380], [8900, 3900], [6780, 3900]]], txt: 'Fora da cidade: autódromo, fazendas e estrada de terra cheia de lombada.' });
+
   // ---------- acerto fino das vias ----------
   // largura de cada pista e o teste "esse ponto cai em cima de outra pista na mesma altura?"
-  const LARG = { avenida: 9.25, rua: 4.6, rampa: 5.5, espiral: 5.5, serra: 5.5, taxi: 8, pista: 23, expressa: 14 }, ALTO = { avenida: .55, rua: .5, serra: .5, pista: .3, taxi: .28, expressa: .25, rampa: .2, espiral: .2 }, meia = e => e.big ? 7 : LARG[e.cls];
+  const LARG = { avenida: 9.25, rua: 4.6, rampa: 5.5, espiral: 5.5, serra: 5.5, taxi: 8, pista: 23, expressa: 14, circuito: 7, terra: 4.5 }, ALTO = { circuito: .54, terra: .44, avenida: .55, rua: .5, serra: .5, pista: .3, taxi: .28, expressa: .25, rampa: .2, espiral: .2 }, meia = e => e.big ? 7 : LARG[e.cls];
   const reparte = (pts, m) => { const L = len(pts), n = Math.max(1, Math.round(L / m)), o = [pts[0]]; let i = 1, s = 0; for (let k = 1; k < n; k++) { const q = L * k / n; while (i < pts.length - 1 && s + dist(pts[i - 1], pts[i]) < q) { s += dist(pts[i - 1], pts[i]); i++; } const f = (q - s) / (dist(pts[i - 1], pts[i]) || 1); o.push([0, 1, 2].map(j => lerp(pts[i - 1][j], pts[i][j], f))); } o.push(pts[pts.length - 1]); return o; };
   const amacia = (pts, v) => { for (let k = 0; k < v; k++) { const o = [pts[0]]; for (let i = 0; i < pts.length - 1; i++) for (const f of [.25, .75]) o.push([0, 1, 2].map(j => lerp(pts[i][j], pts[i + 1][j], f))); o.push(pts[pts.length - 1]); pts = o; } return pts; };
   const passo = pts => { const s = [0]; for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + dist(pts[i - 1], pts[i])); return s; };
@@ -426,5 +449,5 @@
   // onde uma alça entra na rodovia a mureta central abre, para dar para trocar de sentido
   const bocas = []; for (const e of edges) if (e.on && (e.cls === 'rampa' || e.cls === 'espiral')) for (const p of [e.pts[0], e.pts[e.pts.length - 1]]) if (Math.abs(p[2] - G(p) - .33) > .2) bocas.push(p);
   const medOpen = p => bocas.some(b => dist(b, p) < 135 && Math.abs(b[2] - p[2]) < 6);
-  root.CITY = { ponteY, emPista, temMureta, meia, ALTO, medOpen, W, H, nodes, edges: edges.filter(e => e.on), districts, places, junctions, spirals, ways: { anel, diag }, tunnel, ground, G, plain, LAKE, HILL, dPoly, zAt, gap, blocks, buildings, trees, land, island, riverC, lake, piers, races, crossings, dist, len, inPoly, route };
+  root.CITY = { campo, SOLO: ['serra', 'taxi', 'pista', 'circuito', 'terra'], FORA: ['serra', 'interior'], ponteY, emPista, temMureta, meia, ALTO, medOpen, W, H, nodes, edges: edges.filter(e => e.on), districts, places, junctions, spirals, ways: { anel, diag }, tunnel, ground, G, plain, LAKE, HILL, dPoly, zAt, gap, blocks, buildings, trees, land, island, riverC, lake, piers, races, crossings, dist, len, inPoly, route };
 })(typeof window !== 'undefined' ? window : globalThis);
